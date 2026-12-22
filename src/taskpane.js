@@ -209,7 +209,25 @@
     });
   }
 
+  // The company list is a public static file, so it is updated on its own rather
+  // than waiting for a calendar token: someone whose sign-in has lapsed should
+  // still get new holidays. Resolves to false when the file cannot be read.
+  function refreshSharedList() {
+    return OooShared.fetchList().then(function (shared) {
+      if (!shared) { return false; }   // keep whatever is cached
+      OooShared.writeCache(rs, shared);
+      if (!isActivated()) { return true; }   // saved with the rest after sign-in
+      renderPreview();
+      return new Promise(function (resolve) {
+        rs.saveAsync(function () { resolve(true); });
+      });
+    }).catch(function () { return false; });
+  }
+
   async function refreshFromCalendar(interactive) {
+    // Not awaited yet - it must not hold up the sign-in window.
+    var sharedDone = isActivated() ? refreshSharedList() : null;
+
     setStatus('Signing in…');
     var token = await OooAuth.getToken(interactive);
     if (!token) {
@@ -232,11 +250,7 @@
     var me = null;
     try { me = await OooGraph.getMe(token); } catch (e) { /* non-fatal */ }
 
-    // Central holiday list - a static same-origin file, so no auth and no CORS.
-    try {
-      var shared = await OooShared.fetchList();
-      if (shared) { OooShared.writeCache(rs, shared); }
-    } catch (e) { /* keep whatever is cached */ }
+    var sharedOk = await (sharedDone || refreshSharedList());
 
     rs.set(STORE.days, JSON.stringify(days));
     rs.set(STORE.refreshed, new Date().toISOString());
@@ -249,7 +263,12 @@
 
     if (me) { $('account').textContent = 'Linked account: ' + me.label; }
     renderPreview();
-    setStatus('Updated from your calendar.', 'ok');
+    if (sharedOk) {
+      setStatus('Updated from your calendar.', 'ok');
+    } else {
+      setStatus('Updated from your calendar, but the company holiday list could not be read. ' +
+                'Showing the last one that worked.', 'err');
+    }
     return true;
   }
 

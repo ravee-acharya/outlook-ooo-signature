@@ -78,7 +78,9 @@ var OooShared = (function () {
    */
   function fetchList() {
     if (typeof fetch !== 'function') { return Promise.resolve(null); }
-    return fetch(url())
+    // 'no-cache' revalidates rather than re-downloads: normally a tiny 304, but
+    // an edited list shows up at once instead of after the 10-minute max-age.
+    return fetch(url(), { cache: 'no-cache' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) { return normalise(j); })
       .catch(function () { return null; });

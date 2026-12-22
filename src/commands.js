@@ -518,7 +518,9 @@ var OooShared = (function () {
    */
   function fetchList() {
     if (typeof fetch !== 'function') { return Promise.resolve(null); }
-    return fetch(url())
+    // 'no-cache' revalidates rather than re-downloads: normally a tiny 304, but
+    // an edited list shows up at once instead of after the 10-minute max-age.
+    return fetch(url(), { cache: 'no-cache' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) { return normalise(j); })
       .catch(function () { return null; });
@@ -839,12 +841,13 @@ function onNewMessageComposeHandler(event) {
       refreshWhy = 'timed-out';
 
       // Optional, time-boxed. Null means "use what we already have".
-      var work = Promise.all([
-        refreshDays(s.options),
-        (typeof OooShared !== 'undefined') ? OooShared.fetchList() : Promise.resolve(null)
-      ]);
-
-      withTimeout(work, REFRESH_BUDGET_MS, [null, null]).then(function (both) {
+      // Each has its own timeout: a slow calendar must not discard a holiday
+      // list that has already arrived.
+      Promise.all([
+        withTimeout(refreshDays(s.options), REFRESH_BUDGET_MS, null),
+        withTimeout((typeof OooShared !== 'undefined') ? OooShared.fetchList() : Promise.resolve(null),
+                    REFRESH_BUDGET_MS, null)
+      ]).then(function (both) {
         var freshDays = both && both[0];
         var freshShared = both && both[1];
 
